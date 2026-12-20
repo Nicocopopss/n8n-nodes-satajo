@@ -1,10 +1,23 @@
 import type {
+	IDataObject,
 	IExecuteFunctions,
+	ILoadOptionsFunctions,
 	INodeExecutionData,
+	INodeListSearchResult,
 	INodeType,
 	INodeTypeDescription,
+	JsonObject,
+	ResourceMapperFields,
+	ResourceMapperValue,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+
+import { getTemplates, satajoApiRequest } from './GenericFunctions';
+
+const UUID_REGEX = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+
+/** Same rule as the Satajo API: "+" then 7 to 15 digits. */
+const PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
 
 export class Satajo implements INodeType {
 	description: INodeTypeDescription = {
@@ -28,13 +41,6 @@ export class Satajo implements INodeType {
 			},
 		],
 		properties: [
-			{
-				displayName:
-					'This node is a preview: its actions are not available yet and will come in the next version.',
-				name: 'notice',
-				type: 'notice',
-				default: '',
-			},
 			{
 				displayName: 'Resource',
 				name: 'resource',
@@ -78,14 +84,324 @@ export class Satajo implements INodeType {
 				],
 				default: 'getAll',
 			},
+
+			// ----------------------------------
+			//         message: sendTemplate
+			// ----------------------------------
+			{
+				displayName: 'Template',
+				name: 'templateId',
+				type: 'resourceLocator',
+				default: { mode: 'list', value: '' },
+				required: true,
+				description: 'Approved template to send. Only templates the API can send are listed.',
+				displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
+				modes: [
+					{
+						displayName: 'From List',
+						name: 'list',
+						type: 'list',
+						placeholder: 'Select a template...',
+						typeOptions: {
+							searchListMethod: 'searchTemplates',
+							searchable: true,
+						},
+					},
+					{
+						displayName: 'By ID',
+						name: 'id',
+						type: 'string',
+						placeholder: 'e.g. 3f2b8c1e-4d5a-4b6c-9e8f-0a1b2c3d4e5f',
+						validation: [
+							{
+								type: 'regex',
+								properties: {
+									regex: UUID_REGEX,
+									errorMessage: 'Enter a valid template ID (from Template > Get Many)',
+								},
+							},
+						],
+					},
+				],
+			},
+			{
+				displayName: 'Send To',
+				name: 'recipientType',
+				type: 'options',
+				noDataExpression: true,
+				required: true,
+				options: [
+					{
+						name: 'Phone Number',
+						value: 'phone',
+						description: 'Send to a phone number. A new conversation is created if needed.',
+					},
+					{
+						name: 'Conversation ID',
+						value: 'conversation',
+						description:
+							'Send to an existing Satajo conversation (also works for a contact without a phone number)',
+					},
+				],
+				default: 'phone',
+				displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
+			},
+			{
+				displayName: 'Phone Number',
+				name: 'phoneNumber',
+				type: 'string',
+				default: '',
+				required: true,
+				placeholder: 'e.g. +33612345678',
+				description:
+					'Phone number in international format, starting with + and the country code. Spaces, dots and dashes are removed.',
+				displayOptions: {
+					show: { resource: ['message'], operation: ['sendTemplate'], recipientType: ['phone'] },
+				},
+			},
+			{
+				displayName: 'Conversation ID',
+				name: 'conversationId',
+				type: 'string',
+				default: '',
+				required: true,
+				placeholder: 'e.g. 3f2b8c1e-4d5a-4b6c-9e8f-0a1b2c3d4e5f',
+				description: 'ID of the Satajo conversation (returned by a previous send)',
+				displayOptions: {
+					show: {
+						resource: ['message'],
+						operation: ['sendTemplate'],
+						recipientType: ['conversation'],
+					},
+				},
+			},
+			{
+				displayName: 'Variables',
+				name: 'variables',
+				type: 'resourceMapper',
+				noDataExpression: true,
+				default: {
+					mappingMode: 'defineBelow',
+					value: null,
+				},
+				required: true,
+				description: 'Values of the template variables. All of them are required.',
+				typeOptions: {
+					loadOptionsDependsOn: ['templateId.value'],
+					resourceMapper: {
+						resourceMapperMethod: 'getTemplateVariables',
+						mode: 'add',
+						addAllFields: true,
+						supportAutoMap: false,
+						hideNoDataError: true,
+						valuesLabel: 'Variables',
+						fieldWords: {
+							singular: 'variable',
+							plural: 'variables',
+						},
+					},
+				},
+				displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
+			},
+			{
+				displayName: 'Options',
+				name: 'options',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
+				options: [
+					{
+						displayName: 'Contact Name',
+						name: 'contactName',
+						type: 'string',
+						default: '',
+						description:
+							'Name given to the conversation when it is created. Ignored when the conversation already exists.',
+					},
+					{
+						displayName: 'Idempotency Key',
+						name: 'idempotencyKey',
+						type: 'string',
+						default: '',
+						placeholder: 'e.g. order-1234',
+						description:
+							'Prevents duplicates: a second send with the same key does not send the template again. Use an ID from the source event (order, form answer...), never the current time. 255 characters max.',
+					},
+				],
+			},
+
+			// ----------------------------------
+			//         template: getAll
+			// ----------------------------------
+			{
+				displayName: 'Return All',
+				name: 'returnAll',
+				type: 'boolean',
+				default: false,
+				description: 'Whether to return all results or only up to a given limit',
+				displayOptions: { show: { resource: ['template'], operation: ['getAll'] } },
+			},
+			{
+				displayName: 'Limit',
+				name: 'limit',
+				type: 'number',
+				typeOptions: { minValue: 1 },
+				default: 50,
+				description: 'Max number of results to return',
+				displayOptions: {
+					show: { resource: ['template'], operation: ['getAll'], returnAll: [false] },
+				},
+			},
 		],
 	};
 
+	methods = {
+		listSearch: {
+			async searchTemplates(
+				this: ILoadOptionsFunctions,
+				filter?: string,
+			): Promise<INodeListSearchResult> {
+				const search = (filter ?? '').trim().toLowerCase();
+				const templates = await getTemplates.call(this);
+				const results = templates
+					.filter((t) => t.sendable)
+					.filter((t) => search === '' || t.name.toLowerCase().includes(search))
+					.map((t) => ({ name: `${t.name} (${t.language})`, value: t.id }));
+				return { results };
+			},
+		},
+		resourceMapping: {
+			async getTemplateVariables(this: ILoadOptionsFunctions): Promise<ResourceMapperFields> {
+				const templateId = this.getNodeParameter('templateId', undefined, {
+					extractValue: true,
+				}) as string;
+				if (!templateId) return { fields: [] };
+
+				const templates = await getTemplates.call(this);
+				const template = templates.find((t) => t.id === templateId);
+				if (!template) return { fields: [] };
+
+				const examples = template.variable_examples ?? {};
+				return {
+					fields: template.variables.map((key) => ({
+						id: key,
+						displayName: examples[key] ? `{{${key}}} (e.g. ${examples[key]})` : `{{${key}}}`,
+						required: true,
+						defaultMatch: false,
+						display: true,
+						type: 'string',
+						canBeUsedToMatch: false,
+					})),
+					emptyFieldsNotice: 'This template has no variable.',
+				};
+			},
+		},
+	};
+
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-		// Actions come in the next version (step 4b).
-		throw new NodeOperationError(
-			this.getNode(),
-			'This action is not available yet. Please update the Satajo node to a newer version.',
-		);
+		const items = this.getInputData();
+		const returnData: INodeExecutionData[] = [];
+
+		for (let i = 0; i < items.length; i++) {
+			try {
+				const resource = this.getNodeParameter('resource', i) as string;
+				const operation = this.getNodeParameter('operation', i) as string;
+
+				if (resource === 'message' && operation === 'sendTemplate') {
+					const data = await sendTemplate.call(this, i);
+					returnData.push({ json: data, pairedItem: { item: i } });
+				} else if (resource === 'template' && operation === 'getAll') {
+					const returnAll = this.getNodeParameter('returnAll', i) as boolean;
+					let templates = await getTemplates.call(this, i);
+					if (!returnAll) {
+						const limit = this.getNodeParameter('limit', i) as number;
+						templates = templates.slice(0, limit);
+					}
+					for (const template of templates) {
+						returnData.push({ json: template, pairedItem: { item: i } });
+					}
+				} else {
+					throw new NodeOperationError(
+						this.getNode(),
+						`The operation "${operation}" is not supported for "${resource}"`,
+						{ itemIndex: i },
+					);
+				}
+			} catch (error) {
+				if (this.continueOnFail()) {
+					const nodeError = error as NodeApiError | NodeOperationError;
+					returnData.push({
+						json: {
+							error: nodeError.message,
+							description: nodeError.description ?? null,
+							httpCode: (nodeError as NodeApiError).httpCode ?? null,
+						},
+						pairedItem: { item: i },
+					});
+					continue;
+				}
+				// Re-wrapping a NodeApiError or a NodeOperationError hands back the original error.
+				if (error instanceof NodeApiError) {
+					throw new NodeApiError(this.getNode(), error as unknown as JsonObject, { itemIndex: i });
+				}
+				throw new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
+			}
+		}
+
+		return [returnData];
 	}
+}
+
+/** Message > Send Template, for one item. */
+async function sendTemplate(this: IExecuteFunctions, i: number): Promise<IDataObject> {
+	const templateId = this.getNodeParameter('templateId', i, '', { extractValue: true }) as string;
+	if (!templateId) {
+		throw new NodeOperationError(this.getNode(), 'Choose a template', { itemIndex: i });
+	}
+
+	const body: IDataObject = { template_id: templateId };
+
+	const recipientType = this.getNodeParameter('recipientType', i) as string;
+	if (recipientType === 'conversation') {
+		const conversationId = (this.getNodeParameter('conversationId', i) as string).trim();
+		if (!new RegExp(UUID_REGEX).test(conversationId)) {
+			throw new NodeOperationError(this.getNode(), 'The conversation ID is not valid', {
+				itemIndex: i,
+				description: 'Expected a Satajo conversation ID, e.g. 3f2b8c1e-4d5a-4b6c-9e8f-0a1b2c3d4e5f',
+			});
+		}
+		body.conversation_id = conversationId;
+	} else {
+		const phoneNumber = String(this.getNodeParameter('phoneNumber', i)).replace(/[\s.\-()]/g, '');
+		if (!PHONE_REGEX.test(phoneNumber)) {
+			throw new NodeOperationError(this.getNode(), 'The phone number is not valid', {
+				itemIndex: i,
+				description:
+					'Use the international format: + then the country code and the number, e.g. +33612345678',
+			});
+		}
+		body.to = phoneNumber;
+	}
+
+	const mapper = this.getNodeParameter('variables', i, null) as ResourceMapperValue | null;
+	const variables: Record<string, string> = {};
+	for (const [key, value] of Object.entries(mapper?.value ?? {})) {
+		if (value === null || value === undefined) continue;
+		const text = String(value);
+		if (text.trim() === '') continue;
+		variables[key] = text;
+	}
+	if (Object.keys(variables).length > 0) body.variables = variables;
+
+	const options = this.getNodeParameter('options', i, {}) as {
+		contactName?: string;
+		idempotencyKey?: string;
+	};
+	if (options.contactName?.trim()) body.contact_name = options.contactName.trim();
+
+	const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+	if (options.idempotencyKey?.trim()) headers['Idempotency-Key'] = options.idempotencyKey.trim();
+
+	return await satajoApiRequest.call(this, 'POST', '/api/v1/messages/template', body, headers, i);
 }
