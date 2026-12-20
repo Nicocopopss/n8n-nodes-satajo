@@ -1,18 +1,16 @@
 # n8n-nodes-satajo
 
-This is an n8n community node. It lets you use _app/service name_ in your n8n workflows.
+This is an n8n community node. It lets you send WhatsApp Business templates through [Satajo](https://dashboard.satajo.fr) in your n8n workflows.
 
-_App/service name_ is _one or two sentences describing the service this node integrates with_.
+Satajo is a dashboard for WhatsApp Business: conversations, AI agent, templates and team inbox. Messages sent with this node appear in your Satajo conversations, like messages sent from the dashboard.
 
 [n8n](https://n8n.io/) is a [fair-code licensed](https://docs.n8n.io/n8n-community-license/) workflow automation platform.
 
 [Installation](#installation)
 [Operations](#operations)
 [Credentials](#credentials)
-[Compatibility](#compatibility)
 [Usage](#usage)
 [Resources](#resources)
-[Version history](#version-history)
 
 ## Installation
 
@@ -20,27 +18,33 @@ Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes
 
 ## Operations
 
-_List the operations supported by your node._
+**Message**
+
+- **Send Template**: send an approved WhatsApp template to a phone number or to an existing Satajo conversation. The variables of the chosen template are shown as fields. Options: contact name (for a new conversation) and Idempotency Key (prevents duplicates).
+
+**Template**
+
+- **Get Many**: get the approved templates of your company, with their variables, example values and whether the API can send them (`sendable`).
 
 ## Credentials
 
-_If users need to authenticate with the app/service, provide details here. You should include prerequisites (such as signing up with the service), available authentication methods, and how to set them up._
+You need a Satajo account with an active subscription.
 
-## Compatibility
+1. In Satajo, open **Integrations > API keys** (admins only) and create a key. It starts with `sat_live_` and is shown only once.
+2. In n8n, create a **Satajo API** credential and paste the key. Keep the default Base URL.
 
-_State the minimum n8n version, as well as which versions you test against. You can also include any known version incompatibility issues._
+A key identifies your company, not a person. Revoke it in Satajo if it leaks.
 
 ## Usage
 
-_This is an optional section. Use it to help users with any difficult or confusing aspects of the node._
-
-_By the time users are looking for community nodes, they probably already know n8n basics. But if you expect new users, you can link to the [Try it out](https://docs.n8n.io/try-it-out/) documentation to help them get started._
+- Only approved templates are listed. Templates with an image, video or document header, a variable in the header, named variables, a button with a variable, or authentication templates cannot be sent by the API yet.
+- Phone numbers use the international format: `+33612345678`.
+- **Idempotency Key**: use an ID from the source event (order ID, form answer ID...), never the current time. A second send with the same key returns the first message with `already_sent: true` and sends nothing.
+- The node never retries a send by itself. Avoid the n8n "Retry On Fail" setting without an Idempotency Key: a template refused by WhatsApp and retried creates several failed messages.
+- Limits: 30 sends and 60 reads per minute per company.
+- Use "Continue On Fail" (Settings > On Error) to keep the workflow running when a send fails: the error is returned on the item.
 
 ## Resources
 
-* [n8n community nodes documentation](https://docs.n8n.io/integrations/#community-nodes)
-* _Link to app/service documentation._
-
-## Version history
-
-_This is another optional section. If your node has multiple versions, include a short description of available versions and what changed, as well as any compatibility impact._
+- [n8n community nodes documentation](https://docs.n8n.io/integrations/#community-nodes)
+- [Satajo](https://dashboard.satajo.fr)
