@@ -45,12 +45,17 @@
 #
 # ─── RELEASE PROCESS ───────────────────────────────────────────────────────────
 #
-# Run the following command locally to start an interactive release:
+# This repository uses the "master" branch: `npm run release` run locally
+# expects "main" and is not used. Release by hand instead:
 #
-#   npm run release
+#   1. On a branch, bump "version" in package.json (npm version X.Y.Z
+#      --no-git-tag-version) and update CHANGELOG.md, then merge into master.
+#   2. On an up-to-date master, create and push the tag:
+#        git tag X.Y.Z
+#        git push origin X.Y.Z
 #
-# This will lint, build, prompt for a version bump, update the changelog,
-# commit, tag, and push — which triggers this workflow to publish to npm.
+# The tag must match the version in package.json. Pushing it triggers this
+# workflow, which lints, builds and publishes to npm with provenance.
 
 name: Publish
 
