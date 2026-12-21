@@ -13,6 +13,9 @@ import { descriptionForStatus } from './errorDescriptions';
 /** Satajo waits up to 30 s for WhatsApp: a little more here. */
 const REQUEST_TIMEOUT_MS = 35000;
 
+/** With a file, Satajo waits up to 45 s, after the upload of the file. */
+const FILE_REQUEST_TIMEOUT_MS = 60000;
+
 /** A template as returned by GET /api/v1/templates. */
 export interface SatajoTemplate extends IDataObject {
 	id: string;
@@ -20,6 +23,8 @@ export interface SatajoTemplate extends IDataObject {
 	language: string;
 	category: string | null;
 	header_text: string | null;
+	/** File expected in the header. Null when the template has none. */
+	header_file_type?: 'document' | 'image' | 'video' | null;
 	body_text: string;
 	footer_text: string | null;
 	variables: string[];
@@ -37,6 +42,10 @@ interface SatajoErrorBody {
 function messageForStatus(status: number, details: IDataObject | undefined): string {
 	switch (status) {
 		case 400:
+			if (details?.header_file_type === null) return 'This template has no file in its header';
+			if (details?.header_file_type !== undefined) {
+				return 'The file of the template header is missing or has the wrong type';
+			}
 			return 'Satajo refused the request: some data is missing or invalid';
 		case 401:
 			return 'The Satajo API key is missing, invalid or revoked';
@@ -46,6 +55,8 @@ function messageForStatus(status: number, details: IDataObject | undefined): str
 			return 'Template or conversation not found in this Satajo account';
 		case 409:
 			return 'Satajo could not process the request (conflict)';
+		case 413:
+			return 'The file is too large';
 		case 422:
 			return 'The template could not be sent (refused by WhatsApp or not supported by the API)';
 		case 429: {
@@ -56,6 +67,8 @@ function messageForStatus(status: number, details: IDataObject | undefined): str
 		}
 		case 502:
 			return 'The Satajo sending service is unreachable';
+		case 503:
+			return 'Satajo is handling too many files at the moment';
 		case 504:
 			return 'The Satajo sending service did not answer in time: the template may have been sent';
 		default:
@@ -73,7 +86,7 @@ export async function satajoApiRequest(
 	this: IExecuteFunctions | ILoadOptionsFunctions,
 	method: IHttpRequestMethods,
 	endpoint: string,
-	body?: IDataObject,
+	body?: IDataObject | FormData,
 	headers?: Record<string, string>,
 	itemIndex?: number,
 ): Promise<IDataObject> {
@@ -85,11 +98,12 @@ export async function satajoApiRequest(
 		url: `${baseUrl}${endpoint}`,
 		headers: { Accept: 'application/json', ...(headers ?? {}) },
 		json: true,
-		timeout: REQUEST_TIMEOUT_MS,
+		timeout: body instanceof FormData ? FILE_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
 		returnFullResponse: true,
 		ignoreHttpStatusErrors: true,
 	};
-	if (body !== undefined) options.body = body;
+	// n8n also accepts the FormData of Node.js, but its type only knows the "form-data" package.
+	if (body !== undefined) options.body = body as IHttpRequestOptions['body'];
 
 	const response = (await this.helpers.httpRequestWithAuthentication.call(
 		this,
@@ -131,11 +145,24 @@ export function simplifyTemplate(template: SatajoTemplate): IDataObject {
 		name: template.name,
 		language: template.language,
 		category: template.category,
+		header_file_type: template.header_file_type ?? null,
 		body_text: template.body_text,
 		variables: template.variables,
 		variable_examples: template.variable_examples ?? {},
 		sendable: template.sendable,
 	};
+}
+
+const HEADER_FILE_LABELS: Record<string, string> = {
+	document: 'PDF required',
+	image: 'image required',
+	video: 'MP4 video required',
+};
+
+/** Template in the list: "invoice (en)", or "invoice (en) · PDF required" when it needs a file. */
+export function templateLabel(template: SatajoTemplate): string {
+	const file = HEADER_FILE_LABELS[template.header_file_type ?? ''];
+	return `${template.name} (${template.language})${file ? ` · ${file}` : ''}`;
 }
 
 /** Line breaks, tabs and repeated spaces replaced by one space. */

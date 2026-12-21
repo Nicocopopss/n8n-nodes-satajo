@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Message > Send Template: new Attach File field, to send a template with a PDF document, an image or a video in its header. The file comes from a binary field of the previous node. New option File Name (name of the document shown to the contact).
+- The template list shows the templates that need a file ("invoice (en) · PDF required").
+- Template > Get Many: `header_file_type` added to the simplified output.
+- New error messages for a file that is missing, not expected, of the wrong type or too large.
+- Sends without a file do not change.
+
 ## 0.2.4
 
 - All messages of a failed item are in English: what happened, what to do, and the reason of a refusal by WhatsApp with its code. The French texts of the Satajo API are no longer shown.

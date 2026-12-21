@@ -26,11 +26,11 @@ To update the node, open **Settings > Community nodes** and select **Update**. C
 
 **Message**
 
-- **Send Template**: send an approved WhatsApp template to a phone number or to an existing Satajo conversation. The variables of the chosen template are shown as fields, with an example value and the template text around each one. Options: contact name (for a new conversation) and Idempotency Key (prevents duplicates).
+- **Send Template**: send an approved WhatsApp template to a phone number or to an existing Satajo conversation. The variables of the chosen template are shown as fields, with an example value and the template text around each one. A template with a PDF document, an image or a video in its header is sent with the file of the previous node. Options: contact name (for a new conversation), file name and Idempotency Key (prevents duplicates).
 
 **Template**
 
-- **Get Many**: get the approved templates of your company, with their variables, example values and whether the API can send them (`sendable`). Turn on **Simplify** to return only the most useful fields. The raw data also contains `unsupported_reason`, a text written in French by Satajo.
+- **Get Many**: get the approved templates of your company, with their variables, example values, the file expected in the header (`header_file_type`: `document`, `image`, `video` or `null`) and whether the API can send them (`sendable`). Turn on **Simplify** to return only the most useful fields. The raw data also contains `unsupported_reason`, a text written in French by Satajo.
 
 ## Credentials
 
@@ -49,15 +49,32 @@ A key identifies your company, not a person. Revoke it in Satajo if it leaks.
 > - turn on **Execute Once** in the node's Settings, and
 > - always set an **Idempotency Key**, so that a repeated run never sends the same message twice.
 
-- Only approved templates are listed. Templates with an image, video or document header, a variable in the header, named variables, a button with a variable, or authentication templates cannot be sent by the API yet.
+- Only approved templates are listed. Templates with a location header, a variable in the header, named variables, a button with a variable, or authentication templates cannot be sent by the API yet.
 - Phone numbers use the international format: `+33612345678`.
 - **Contact Name**: name shown in Satajo when the send creates a new conversation. It is never sent to the contact.
 - Line breaks and tabs in a variable are replaced by spaces, because WhatsApp refuses them. An empty variable is refused: give a fallback value.
 - After an update of the node, or a change of the template, use the refresh option of the Variables field to reload the labels.
 - **Idempotency Key**: use an ID from the source event (order ID, form answer ID...), never the current time. A second send with the same key returns the first message with `already_sent: true` and sends nothing.
 - The node never retries a send by itself. Avoid the n8n "Retry On Fail" setting without an Idempotency Key: a template refused by WhatsApp and retried creates several failed messages.
-- Limits: 30 sends and 60 reads per minute per company.
+- Limits: 30 sends (10 with a file) and 60 reads per minute per company.
 - To keep the workflow running when a send fails, open Settings > On Error and choose **Continue (using error output)**: failed sends leave through the error output, with `error` (what happened) and `message` (what to do, with the WhatsApp code when WhatsApp refused the template).
+
+### Send a template with a file
+
+The template list shows the templates that need a file, for example `invoice (en) · PDF required`. For these templates:
+
+1. Put a node that outputs the file before this node (HTTP Request, Google Drive, Read/Write Files from Disk...).
+2. Turn on **Attach File**.
+3. In **Input Binary Field**, give the name of the binary field that contains the file. It is `data` in most nodes.
+4. Optional: in **Options > File Name**, give the name of the document shown to the contact. By default, it is the name of the file. An image or a video has no visible name.
+
+| Template header | Accepted files | Maximum size |
+| --- | --- | --- |
+| Document | PDF | 16 MB |
+| Image | JPEG, PNG | 5 MB |
+| Video | MP4 | 16 MB |
+
+Satajo reads the type in the content of the file, not in its name. Links to a file are not accepted: the file itself is sent, and Satajo keeps it in a private storage.
 
 ## Example workflow
 
