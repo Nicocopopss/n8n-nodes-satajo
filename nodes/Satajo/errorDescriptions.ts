@@ -102,8 +102,25 @@ function joinNames(value: unknown): string {
 	return Array.isArray(value) ? value.map(String).join(', ') : '';
 }
 
+const HEADER_FILES: Record<string, string> = {
+	document: 'a PDF document',
+	image: 'a JPEG or PNG image',
+	video: 'an MP4 video',
+};
+
+/** File missing, not expected, or of the wrong type. */
+function headerFileDescription(headerFileType: unknown): string {
+	if (headerFileType === null) {
+		return 'Turn off \'Attach File\', or choose a template with a file in its header.';
+	}
+	const expected = HEADER_FILES[String(headerFileType)] ?? 'a file';
+	return `This template needs ${expected}. Turn on 'Attach File' and check the file of the previous node: Satajo reads the type in the content of the file, not in its name.`;
+}
+
 /** Invalid request: the variables or the fields to correct, when Satajo names them. */
 function invalidRequestDescription(details: IDataObject): string {
+	if (details.header_file_type !== undefined) return headerFileDescription(details.header_file_type);
+
 	const parts: string[] = [];
 
 	const missing = joinNames(details.missing);
@@ -143,14 +160,18 @@ export function descriptionForStatus(status: number, details: IDataObject = {}):
 			return 'Choose the template again from the list: it must be approved. With \'Conversation ID\', check that the conversation still exists.';
 		case 409:
 			return 'Check that a WhatsApp number is connected in Satajo. If another send with the same \'Idempotency Key\' is in progress, retry in a few seconds.';
+		case 413:
+			return 'Use a smaller file: 16 MB at most for a PDF document or an MP4 video, 5 MB at most for a JPEG or PNG image.';
 		case 422:
 			return typeof details.failure_code === 'number'
 				? whatsAppDescription(details.failure_code)
-				: 'The API cannot send this template yet: image, video, document or location header, variable in the header or in a button, named variables, or authentication template. Choose another template.';
+				: 'The API cannot send this template yet: location header, variable in the header or in a button, named variables, or authentication template. Choose another template.';
 		case 429:
-			return 'Satajo accepts 30 sends and 60 reads per minute per company. Slow down the workflow, for example with a Loop Over Items node and a Wait node.';
+			return 'Satajo accepts 30 sends (10 with a file) and 60 reads per minute per company. Slow down the workflow, for example with a Loop Over Items node and a Wait node.';
 		case 502:
 			return 'Check the conversation in Satajo, then retry in a few minutes. If it continues, contact the Satajo support.';
+		case 503:
+			return 'Nothing was sent. Retry in a few seconds.';
 		case 504:
 			return 'Check the conversation in Satajo before you retry. With the same \'Idempotency Key\', a template already sent is not sent again.';
 		default:

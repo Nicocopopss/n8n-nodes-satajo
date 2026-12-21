@@ -16,9 +16,11 @@ import {
 	getTemplates,
 	satajoApiRequest,
 	simplifyTemplate,
+	templateLabel,
 	toSingleLine,
 	variableLabel,
 } from './GenericFunctions';
+import { descriptionForStatus } from './errorDescriptions';
 
 const UUID_REGEX = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 
@@ -27,6 +29,12 @@ const PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
 
 /** Longest contact name accepted by the Satajo API. */
 const CONTACT_NAME_MAX_LENGTH = 100;
+
+/** Longest file name accepted by the Satajo API. */
+const FILE_NAME_MAX_LENGTH = 255;
+
+/** Largest file accepted by the Satajo API (images: 5 MB, checked by the API). */
+const FILE_MAX_BYTES = 16 * 1024 * 1024;
 
 export class Satajo implements INodeType {
 	description: INodeTypeDescription = {
@@ -134,6 +142,30 @@ export class Satajo implements INodeType {
 				],
 			},
 			{
+				displayName: 'Attach File',
+				name: 'attachFile',
+				type: 'boolean',
+				default: false,
+				required: true,
+				description:
+					'Whether to attach the file of the template header. Turn it on when the template list shows that a PDF, an image or a video is required.',
+				displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
+			},
+			{
+				displayName: 'Input Binary Field',
+				name: 'binaryPropertyName',
+				type: 'string',
+				default: 'data',
+				required: true,
+				placeholder: 'e.g. data',
+				hint: 'The name of the input binary field containing the file to be sent',
+				description:
+					'PDF document (16 MB max), JPEG or PNG image (5 MB max) or MP4 video (16 MB max), depending on the template',
+				displayOptions: {
+					show: { resource: ['message'], operation: ['sendTemplate'], attachFile: [true] },
+				},
+			},
+			{
 				displayName: 'Send To',
 				name: 'recipientType',
 				type: 'options',
@@ -230,6 +262,15 @@ export class Satajo implements INodeType {
 							'Name shown in Satajo when the send creates a new conversation. Never sent to the contact. Ignored when the conversation already exists.',
 					},
 					{
+						displayName: 'File Name',
+						name: 'fileName',
+						type: 'string',
+						default: '',
+						placeholder: 'e.g. Quote 1234.pdf',
+						description:
+							'Name of the PDF document shown to the contact. By default, the name of the attached file. Ignored for an image or a video, and when Attach File is off.',
+					},
+					{
 						displayName: 'Idempotency Key',
 						name: 'idempotencyKey',
 						type: 'string',
@@ -291,7 +332,7 @@ export class Satajo implements INodeType {
 							t.name.toLowerCase().includes(search) ||
 							t.body_text.toLowerCase().includes(search),
 					)
-					.map((t) => ({ name: `${t.name} (${t.language})`, value: t.id }));
+					.map((t) => ({ name: templateLabel(t), value: t.id }));
 				return { results };
 			},
 		},
@@ -429,6 +470,7 @@ async function sendTemplate(this: IExecuteFunctions, i: number): Promise<IDataOb
 
 	const options = this.getNodeParameter('options', i, {}) as {
 		contactName?: string;
+		fileName?: string;
 		idempotencyKey?: string;
 	};
 	const contactName = toSingleLine(String(options.contactName ?? ''))
@@ -436,8 +478,55 @@ async function sendTemplate(this: IExecuteFunctions, i: number): Promise<IDataOb
 		.trim();
 	if (contactName) body.contact_name = contactName;
 
-	const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+	const headers: Record<string, string> = {};
 	if (options.idempotencyKey?.trim()) headers['Idempotency-Key'] = options.idempotencyKey.trim();
 
-	return await satajoApiRequest.call(this, 'POST', '/api/v1/messages/template', body, headers, i);
+	const endpoint = '/api/v1/messages/template';
+	// Missing in the workflows made before 0.3.0: no file.
+	if (this.getNodeParameter('attachFile', i, false) !== true) {
+		headers['Content-Type'] = 'application/json';
+		return await satajoApiRequest.call(this, 'POST', endpoint, body, headers, i);
+	}
+
+	const fileName = toSingleLine(String(options.fileName ?? ''))
+		.slice(0, FILE_NAME_MAX_LENGTH)
+		.trim();
+	if (fileName) body.file_name = fileName;
+
+	// No Content-Type here: it is set with the boundary of the form.
+	const form = await buildFileForm.call(this, body, i);
+	return await satajoApiRequest.call(this, 'POST', endpoint, form, headers, i);
+}
+
+/** Form expected by the Satajo API: `payload` (the usual JSON, as text) and `file`. */
+async function buildFileForm(
+	this: IExecuteFunctions,
+	payload: IDataObject,
+	i: number,
+): Promise<FormData> {
+	const binaryPropertyName = this.getNodeParameter('binaryPropertyName', i) as string;
+	const binaryData = this.helpers.assertBinaryData(i, binaryPropertyName);
+	const file = await this.helpers.getBinaryDataBuffer(i, binaryPropertyName);
+
+	if (file.length === 0) {
+		throw new NodeOperationError(this.getNode(), 'The file to attach is empty', {
+			itemIndex: i,
+			description: `Check the binary field '${binaryPropertyName}' of the previous node`,
+		});
+	}
+	if (file.length > FILE_MAX_BYTES) {
+		throw new NodeOperationError(this.getNode(), 'The file is too large', {
+			itemIndex: i,
+			description: descriptionForStatus(413),
+		});
+	}
+
+	const form = new FormData();
+	form.append('payload', JSON.stringify(payload));
+	form.append(
+		'file',
+		new Blob([file], { type: binaryData.mimeType }),
+		binaryData.fileName || 'Document',
+	);
+	return form;
 }
