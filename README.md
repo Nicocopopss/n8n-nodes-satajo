@@ -20,7 +20,7 @@ Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes
 
 **Message**
 
-- **Send Template**: send an approved WhatsApp template to a phone number or to an existing Satajo conversation. The variables of the chosen template are shown as fields. Options: contact name (for a new conversation) and Idempotency Key (prevents duplicates).
+- **Send Template**: send an approved WhatsApp template to a phone number or to an existing Satajo conversation. The variables of the chosen template are shown as fields, with the text around each one. Options: contact name (for a new conversation) and Idempotency Key (prevents duplicates).
 
 **Template**
 
@@ -45,10 +45,13 @@ A key identifies your company, not a person. Revoke it in Satajo if it leaks.
 
 - Only approved templates are listed. Templates with an image, video or document header, a variable in the header, named variables, a button with a variable, or authentication templates cannot be sent by the API yet.
 - Phone numbers use the international format: `+33612345678`.
+- **Contact Name**: name shown in Satajo when the send creates a new conversation. It is never sent to the contact.
+- Line breaks and tabs in a variable are replaced by spaces, because WhatsApp refuses them. An empty variable is refused: give a fallback value.
+- After an update of the node, or a change of the template, use the refresh option of the Variables field to reload the labels.
 - **Idempotency Key**: use an ID from the source event (order ID, form answer ID...), never the current time. A second send with the same key returns the first message with `already_sent: true` and sends nothing.
 - The node never retries a send by itself. Avoid the n8n "Retry On Fail" setting without an Idempotency Key: a template refused by WhatsApp and retried creates several failed messages.
 - Limits: 30 sends and 60 reads per minute per company.
-- Use "Continue On Fail" (Settings > On Error) to keep the workflow running when a send fails: the error is returned on the item.
+- To keep the workflow running when a send fails, open Settings > On Error and choose **Continue (using error output)**: failed sends leave through the error output, with `error` (summary) and `message` (details, including the reason given by Satajo).
 
 ## Resources
 

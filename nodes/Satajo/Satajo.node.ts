@@ -12,12 +12,15 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
-import { getTemplates, satajoApiRequest } from './GenericFunctions';
+import { getTemplates, satajoApiRequest, toSingleLine, variableLabel } from './GenericFunctions';
 
 const UUID_REGEX = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 
 /** Same rule as the Satajo API: "+" then 7 to 15 digits. */
 const PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
+
+/** Longest contact name accepted by the Satajo API. */
+const CONTACT_NAME_MAX_LENGTH = 100;
 
 export class Satajo implements INodeType {
 	description: INodeTypeDescription = {
@@ -185,7 +188,8 @@ export class Satajo implements INodeType {
 					value: null,
 				},
 				required: true,
-				description: 'Values of the template variables. All of them are required.',
+				description:
+					'Values of the template variables. All of them are required. Each label shows the text around the variable (▢). Line breaks are replaced by spaces.',
 				typeOptions: {
 					loadOptionsDependsOn: ['templateId.value'],
 					resourceMapper: {
@@ -217,7 +221,7 @@ export class Satajo implements INodeType {
 						type: 'string',
 						default: '',
 						description:
-							'Name given to the conversation when it is created. Ignored when the conversation already exists.',
+							'Name shown in Satajo when the send creates a new conversation. Never sent to the contact. Ignored when the conversation already exists.',
 					},
 					{
 						displayName: 'Idempotency Key',
@@ -266,7 +270,12 @@ export class Satajo implements INodeType {
 				const templates = await getTemplates.call(this);
 				const results = templates
 					.filter((t) => t.sendable)
-					.filter((t) => search === '' || t.name.toLowerCase().includes(search))
+					.filter(
+						(t) =>
+							search === '' ||
+							t.name.toLowerCase().includes(search) ||
+							t.body_text.toLowerCase().includes(search),
+					)
 					.map((t) => ({ name: `${t.name} (${t.language})`, value: t.id }));
 				return { results };
 			},
@@ -286,7 +295,7 @@ export class Satajo implements INodeType {
 				return {
 					fields: template.variables.map((key) => ({
 						id: key,
-						displayName: examples[key] ? `{{${key}}} (e.g. ${examples[key]})` : `{{${key}}}`,
+						displayName: variableLabel(template.body_text, key, examples[key]),
 						required: true,
 						defaultMatch: false,
 						display: true,
@@ -331,11 +340,12 @@ export class Satajo implements INodeType {
 			} catch (error) {
 				if (this.continueOnFail()) {
 					const nodeError = error as NodeApiError | NodeOperationError;
+					// Only "error" and "message": with any other key, n8n sends the item to the success
+					// output instead of the error output.
 					returnData.push({
 						json: {
 							error: nodeError.message,
-							description: nodeError.description ?? null,
-							httpCode: (nodeError as NodeApiError).httpCode ?? null,
+							message: nodeError.description || nodeError.message,
 						},
 						pairedItem: { item: i },
 					});
@@ -388,8 +398,9 @@ async function sendTemplate(this: IExecuteFunctions, i: number): Promise<IDataOb
 	const variables: Record<string, string> = {};
 	for (const [key, value] of Object.entries(mapper?.value ?? {})) {
 		if (value === null || value === undefined) continue;
-		const text = String(value);
-		if (text.trim() === '') continue;
+		// WhatsApp refuses line breaks and tabs in a variable.
+		const text = toSingleLine(String(value));
+		if (text === '') continue;
 		variables[key] = text;
 	}
 	if (Object.keys(variables).length > 0) body.variables = variables;
@@ -398,7 +409,10 @@ async function sendTemplate(this: IExecuteFunctions, i: number): Promise<IDataOb
 		contactName?: string;
 		idempotencyKey?: string;
 	};
-	if (options.contactName?.trim()) body.contact_name = options.contactName.trim();
+	const contactName = toSingleLine(String(options.contactName ?? ''))
+		.slice(0, CONTACT_NAME_MAX_LENGTH)
+		.trim();
+	if (contactName) body.contact_name = contactName;
 
 	const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 	if (options.idempotencyKey?.trim()) headers['Idempotency-Key'] = options.idempotencyKey.trim();
