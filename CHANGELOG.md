@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+
+- Variables: each field shows the example value given when the template was created, then the text of the same line of the template ("{{1}} Example: Marie · Hello ▢,").
+- README: how to update the node.
+
 ## 0.2.2
 
 - Variables: each field shows the text of the template around the variable, and its example value.

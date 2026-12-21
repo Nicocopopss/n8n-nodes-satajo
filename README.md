@@ -16,11 +16,13 @@ Satajo is a dashboard for WhatsApp Business: conversations, AI agent, templates 
 
 Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes/installation/) in the n8n community nodes documentation.
 
+To update the node, open **Settings > Community nodes** and select **Update**. Close your open workflow tabs first, or reload them afterwards: a tab that stays open during the update may show the node as not installed. The settings of your nodes are kept.
+
 ## Operations
 
 **Message**
 
-- **Send Template**: send an approved WhatsApp template to a phone number or to an existing Satajo conversation. The variables of the chosen template are shown as fields, with the text around each one. Options: contact name (for a new conversation) and Idempotency Key (prevents duplicates).
+- **Send Template**: send an approved WhatsApp template to a phone number or to an existing Satajo conversation. The variables of the chosen template are shown as fields, with an example value and the template text around each one. Options: contact name (for a new conversation) and Idempotency Key (prevents duplicates).
 
 **Template**
 

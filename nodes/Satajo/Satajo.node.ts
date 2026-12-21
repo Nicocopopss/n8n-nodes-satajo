@@ -189,7 +189,7 @@ export class Satajo implements INodeType {
 				},
 				required: true,
 				description:
-					'Values of the template variables. All of them are required. Each label shows the text around the variable (▢). Line breaks are replaced by spaces.',
+					'Values of the template variables. All of them are required. Each label shows an example value, then the template text around the variable (▢). Line breaks are replaced by spaces.',
 				typeOptions: {
 					loadOptionsDependsOn: ['templateId.value'],
 					resourceMapper: {
