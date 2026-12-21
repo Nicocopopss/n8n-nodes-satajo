@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+- Variables: each field shows the text of the template around the variable, and its example value.
+- Line breaks, tabs and repeated spaces in a variable are replaced by one space (WhatsApp refuses them). Contact names are cut to 100 characters.
+- The template search also looks in the text of the templates.
+- Fix: with On Error set to "Continue (using error output)", a failed send now leaves through the error output (it went through the success output).
+- A failed item now contains `error` (summary) and `message` (details). `description` and `httpCode` are removed.
+
 ## 0.2.1
 
 - Satajo logo for the node and the credential (light and dark themes).
