@@ -12,7 +12,13 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
-import { getTemplates, satajoApiRequest, toSingleLine, variableLabel } from './GenericFunctions';
+import {
+	getTemplates,
+	satajoApiRequest,
+	simplifyTemplate,
+	toSingleLine,
+	variableLabel,
+} from './GenericFunctions';
 
 const UUID_REGEX = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 
@@ -65,7 +71,7 @@ export class Satajo implements INodeType {
 					{
 						name: 'Send Template',
 						value: 'sendTemplate',
-						action: 'Send a template',
+						action: 'Send template',
 						description: 'Send an approved WhatsApp template',
 					},
 				],
@@ -135,15 +141,15 @@ export class Satajo implements INodeType {
 				required: true,
 				options: [
 					{
-						name: 'Phone Number',
-						value: 'phone',
-						description: 'Send to a phone number. A new conversation is created if needed.',
-					},
-					{
 						name: 'Conversation ID',
 						value: 'conversation',
 						description:
 							'Send to an existing Satajo conversation (also works for a contact without a phone number)',
+					},
+					{
+						name: 'Phone Number',
+						value: 'phone',
+						description: 'Send to a phone number. A new conversation is created if needed.',
 					},
 				],
 				default: 'phone',
@@ -257,6 +263,15 @@ export class Satajo implements INodeType {
 					show: { resource: ['template'], operation: ['getAll'], returnAll: [false] },
 				},
 			},
+			{
+				displayName: 'Simplify',
+				name: 'simplify',
+				type: 'boolean',
+				// Off by default: the output of the workflows made before 0.2.4 does not change.
+				default: false,
+				description: 'Whether to return a simplified version of the response instead of the raw data',
+				displayOptions: { show: { resource: ['template'], operation: ['getAll'] } },
+			},
 		],
 	};
 
@@ -327,8 +342,12 @@ export class Satajo implements INodeType {
 						const limit = this.getNodeParameter('limit', i) as number;
 						templates = templates.slice(0, limit);
 					}
+					const simplify = this.getNodeParameter('simplify', i, false) as boolean;
 					for (const template of templates) {
-						returnData.push({ json: template, pairedItem: { item: i } });
+						returnData.push({
+							json: simplify ? simplifyTemplate(template) : template,
+							pairedItem: { item: i },
+						});
 					}
 				} else {
 					throw new NodeOperationError(
@@ -367,7 +386,10 @@ export class Satajo implements INodeType {
 async function sendTemplate(this: IExecuteFunctions, i: number): Promise<IDataObject> {
 	const templateId = this.getNodeParameter('templateId', i, '', { extractValue: true }) as string;
 	if (!templateId) {
-		throw new NodeOperationError(this.getNode(), 'Choose a template', { itemIndex: i });
+		throw new NodeOperationError(this.getNode(), 'The \'Template\' field is empty', {
+			itemIndex: i,
+			description: 'Choose a template from the list, or give its ID',
+		});
 	}
 
 	const body: IDataObject = { template_id: templateId };
@@ -376,7 +398,7 @@ async function sendTemplate(this: IExecuteFunctions, i: number): Promise<IDataOb
 	if (recipientType === 'conversation') {
 		const conversationId = (this.getNodeParameter('conversationId', i) as string).trim();
 		if (!new RegExp(UUID_REGEX).test(conversationId)) {
-			throw new NodeOperationError(this.getNode(), 'The conversation ID is not valid', {
+			throw new NodeOperationError(this.getNode(), 'The \'Conversation ID\' is not valid', {
 				itemIndex: i,
 				description: 'Expected a Satajo conversation ID, e.g. 3f2b8c1e-4d5a-4b6c-9e8f-0a1b2c3d4e5f',
 			});
@@ -385,7 +407,7 @@ async function sendTemplate(this: IExecuteFunctions, i: number): Promise<IDataOb
 	} else {
 		const phoneNumber = String(this.getNodeParameter('phoneNumber', i)).replace(/[\s.\-()]/g, '');
 		if (!PHONE_REGEX.test(phoneNumber)) {
-			throw new NodeOperationError(this.getNode(), 'The phone number is not valid', {
+			throw new NodeOperationError(this.getNode(), 'The \'Phone Number\' is not valid', {
 				itemIndex: i,
 				description:
 					'Use the international format: + then the country code and the number, e.g. +33612345678',

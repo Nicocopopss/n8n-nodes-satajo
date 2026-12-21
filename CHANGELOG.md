@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4
+
+- All messages of a failed item are in English: what happened, what to do, and the reason of a refusal by WhatsApp with its code. The French texts of the Satajo API are no longer shown.
+- Template > Get Many: new Simplify option (off by default, the output of existing workflows does not change).
+- Labels follow the n8n UX guidelines.
+- README: example workflow, compatibility, difference with the built-in WhatsApp Business Cloud node.
+
 ## 0.2.3
 
 - Variables: each field shows the example value given when the template was created, then the text of the same line of the template ("{{1}} Example: Marie · Hello ▢,").
