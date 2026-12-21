@@ -8,6 +8,8 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError } from 'n8n-workflow';
 
+import { descriptionForStatus } from './errorDescriptions';
+
 /** Satajo waits up to 30 s for WhatsApp: a little more here. */
 const REQUEST_TIMEOUT_MS = 35000;
 
@@ -55,16 +57,16 @@ function messageForStatus(status: number, details: IDataObject | undefined): str
 		case 502:
 			return 'The Satajo sending service is unreachable';
 		case 504:
-			return 'The Satajo sending service did not answer in time: the template may have been sent. Retry with the same Idempotency Key';
+			return 'The Satajo sending service did not answer in time: the template may have been sent';
 		default:
-			return `Satajo returned an unexpected error (HTTP ${status})`;
+			return `Satajo returned an unexpected response (HTTP ${status})`;
 	}
 }
 
 /**
  * Calls the Satajo public API with the "Satajo API" credential.
- * Returns the `data` of the response, or throws a NodeApiError with an English message
- * (the message from Satajo is kept in the description).
+ * Returns the `data` of the response, or throws a NodeApiError: what happened (message) and what
+ * to do (description), both in English. The messages of the API, in French, are never shown.
  * No automatic retry: a refused send retried would create several failed messages.
  */
 export async function satajoApiRequest(
@@ -102,24 +104,15 @@ export async function satajoApiRequest(
 		return (responseBody.data as IDataObject | undefined) ?? {};
 	}
 
-	const apiError = responseBody.error ?? {};
-	const details = apiError.details;
-	const descriptionParts = [
-		apiError.message ? `Satajo: ${apiError.message}` : undefined,
-		apiError.code ? `Code: ${apiError.code}` : undefined,
-		details && Object.keys(details).length > 0 ? `Details: ${JSON.stringify(details)}` : undefined,
-	].filter((part): part is string => part !== undefined);
+	const code = responseBody.error?.code ?? null;
+	const details = responseBody.error?.details;
 
-	throw new NodeApiError(
-		this.getNode(),
-		{ status, code: apiError.code ?? null, message: apiError.message ?? null, details: details ?? null } as JsonObject,
-		{
-			message: messageForStatus(status, details),
-			description: descriptionParts.join('\n') || undefined,
-			httpCode: String(status),
-			itemIndex,
-		},
-	);
+	throw new NodeApiError(this.getNode(), { status, code } as JsonObject, {
+		message: messageForStatus(status, details),
+		description: descriptionForStatus(status, details),
+		httpCode: String(status),
+		itemIndex,
+	});
 }
 
 /** Approved templates of the company. */
@@ -129,6 +122,20 @@ export async function getTemplates(
 ): Promise<SatajoTemplate[]> {
 	const data = await satajoApiRequest.call(this, 'GET', '/api/v1/templates', undefined, undefined, itemIndex);
 	return Array.isArray(data.templates) ? (data.templates as SatajoTemplate[]) : [];
+}
+
+/** Get Many with Simplify: the fields needed to choose and send a template. */
+export function simplifyTemplate(template: SatajoTemplate): IDataObject {
+	return {
+		id: template.id,
+		name: template.name,
+		language: template.language,
+		category: template.category,
+		body_text: template.body_text,
+		variables: template.variables,
+		variable_examples: template.variable_examples ?? {},
+		sendable: template.sendable,
+	};
 }
 
 /** Line breaks, tabs and repeated spaces replaced by one space. */

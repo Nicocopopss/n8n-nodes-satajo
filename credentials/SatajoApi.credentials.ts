@@ -26,7 +26,7 @@ export class SatajoApi implements ICredentialType {
 			typeOptions: { password: true },
 			default: '',
 			required: true,
-			placeholder: 'sat_live_...',
+			placeholder: 'e.g. sat_live_...',
 			description:
 				'API key of your Satajo company. Create it in Satajo, in Integrations > API keys (admins only).',
 		},
