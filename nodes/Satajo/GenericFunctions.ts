@@ -139,34 +139,49 @@ export function toSingleLine(text: string): string {
 /** Characters of template text kept on each side of a variable in its label. */
 const LABEL_CONTEXT_LENGTH = 30;
 
+/** Longest example value shown in a label. */
+const LABEL_EXAMPLE_LENGTH = 80;
+
 /**
- * Label of a variable: its number, the template text around it (▢ is the variable) and its
- * example value, e.g. "{{1}} Hello ▢, your order… (e.g. Marie)".
+ * Label of a variable: its number, the example value given when the template was created, then
+ * the text of the same line of the template (▢ is the variable),
+ * e.g. "{{1}} Example: Marie · Hello ▢, your order…". Each part is left out when it is unknown.
  */
 export function variableLabel(bodyText: string, key: string, example?: string): string {
-	const suffix = example ? ` (e.g. ${toSingleLine(example)})` : '';
+	const parts: string[] = [];
+
+	const exampleText = toSingleLine(example ?? '');
+	if (exampleText.length > LABEL_EXAMPLE_LENGTH) {
+		parts.push(`Example: ${exampleText.slice(0, LABEL_EXAMPLE_LENGTH).trimEnd()}…`);
+	} else if (exampleText !== '') {
+		parts.push(`Example: ${exampleText}`);
+	}
+
+	const context = variableContext(bodyText, key);
+	if (context !== '') parts.push(context);
+
+	return `{{${key}}} ${parts.join(' · ')}`.trimEnd();
+}
+
+/** Text around a variable, on its own line of the template. Empty when it says nothing. */
+function variableContext(bodyText: string, key: string): string {
 	const isVariable = new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`);
+	const line = bodyText.split(/\r?\n/).find((text) => isVariable.test(text)) ?? '';
+	const match = isVariable.exec(line);
+	if (!match) return '';
 
-	const lines = bodyText.split(/\r?\n/).filter((line) => line.trim() !== '');
-	const index = lines.findIndex((line) => isVariable.test(line));
-	if (index === -1) return `{{${key}}}${suffix}`;
-
-	// A line made of variables only says nothing: the line above is added.
-	const hasWords = /\p{L}/u.test(lines[index].replace(/\{\{[^{}]*\}\}/g, ''));
-	const text = hasWords || index === 0 ? lines[index] : `${lines[index - 1]} ${lines[index]}`;
-
-	const match = isVariable.exec(text);
-	if (!match) return `{{${key}}}${suffix}`;
 	// Other variables become "…" and the bold marks of WhatsApp are removed.
 	const clean = (part: string) =>
 		part.replace(/\{\{[^{}]*\}\}/g, '…').replace(/\*/g, '').replace(/\s+/g, ' ');
-	let before = clean(text.slice(0, match.index)).trimStart();
-	let after = clean(text.slice(match.index + match[0].length)).trimEnd();
+	let before = clean(line.slice(0, match.index)).trimStart();
+	let after = clean(line.slice(match.index + match[0].length)).trimEnd();
+	if (!/[\p{L}\p{Extended_Pictographic}]/u.test(before + after)) return '';
+
 	if (before.length > LABEL_CONTEXT_LENGTH) {
 		before = `…${before.slice(-LABEL_CONTEXT_LENGTH).replace(/^\S*\s/, '')}`;
 	}
 	if (after.length > LABEL_CONTEXT_LENGTH) {
 		after = `${after.slice(0, LABEL_CONTEXT_LENGTH).replace(/\s\S*$/, '')}…`;
 	}
-	return `{{${key}}} ${before}▢${after}${suffix}`;
+	return `${before}▢${after}`;
 }
