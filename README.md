@@ -37,6 +37,12 @@ A key identifies your company, not a person. Revoke it in Satajo if it leaks.
 
 ## Usage
 
+> **Warning: one send per item.** An n8n node runs once for each item it receives. If Send Template comes after a node that outputs 15 items, it sends the template 15 times. To send a single message:
+>
+> - connect the node directly to the trigger, or
+> - turn on **Execute Once** in the node's Settings, and
+> - always set an **Idempotency Key**, so that a repeated run never sends the same message twice.
+
 - Only approved templates are listed. Templates with an image, video or document header, a variable in the header, named variables, a button with a variable, or authentication templates cannot be sent by the API yet.
 - Phone numbers use the international format: `+33612345678`.
 - **Idempotency Key**: use an ID from the source event (order ID, form answer ID...), never the current time. A second send with the same key returns the first message with `already_sent: true` and sends nothing.
