@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Satajo logo for the node and the credential (light and dark themes).
+- README: warning that a node runs once per item it receives (use Execute Once and an Idempotency Key).
+- GitHub Actions: actions/checkout and actions/setup-node updated to v7.
+
 ## 0.2.0
 
 First version published on npm.
